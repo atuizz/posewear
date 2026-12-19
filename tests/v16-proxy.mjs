@@ -30,5 +30,13 @@ r = await call('https://example.com:8443/v1/chat/completions', { 'x-proxy-custom
 ok('自定义非图片路径仍拒绝', r.status === 403, r.status + ' ' + r.body);
 r = await call('https://example.com/v1/images/generations', { 'x-proxy-custom': '1' }, false);
 ok('无同源来源仍拒绝', r.status === 403, r.status + ' ' + r.body);
+r = await call('https://api.imagine.art/v1/image/generate', {});
+ok('ImagineArt 官方生图路径放行', r.status === 200, r.status + ' ' + r.body);
+r = await call('https://api.imagine.art/v1/generations/gen_1/status', {});
+ok('ImagineArt 官方任务查询路径放行', r.status === 200, r.status + ' ' + r.body);
+r = await call('https://api.imagine.art:8443/v1/image/generate', {});
+ok('ImagineArt 官方域名带端口仍拒绝', r.status === 400, r.status + ' ' + r.body);
+r = await call('https://api.imagine.art/v1/video/generate', {});
+ok('ImagineArt 非图片路径仍拒绝', r.status === 403, r.status + ' ' + r.body);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

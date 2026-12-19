@@ -882,6 +882,7 @@
     "不想出现的元素（可选），例如：畸形手指、水印、文字、模糊…": ["Elements to avoid (optional), e.g., malformed hands, watermark, text, blurry…","避けたい要素（任意）。例：崩れた指、透かし、文字、ぼやけ…","Yếu tố muốn tránh (tùy chọn), ví dụ: bàn tay lỗi, hình mờ, chữ, mờ…","Kaçınılacak öğeler (isteğe bağlı), ör. bozuk eller, filigran, metin, bulanıklık…"],
     "已填入常用避坑词": ["Default negative prompt filled","定番のネガティブプロンプトを入力しました","Đã điền prompt phủ định mặc định","Varsayılan negatif istem dolduruldu"],
     "5.5 / 5.0 · 火山方舟": ["5.5 / 5.0 · Volcano Ark","5.5 / 5.0 · Volcano Ark","5.5 / 5.0 · Volcano Ark","5.5 / 5.0 · Volcano Ark"],
+    "2.0 / 1.5 Pro · 文生图": ["2.0 / 1.5 Pro · Text to image","2.0 / 1.5 Pro · テキスト生成","2.0 / 1.5 Pro · Tạo từ văn bản","2.0 / 1.5 Pro · Metinden görsel"],
     "images/generations · JSON 多图（多数中转 / FLUX.2 / Qwen）": ["images/generations · JSON multi-image (relays / FLUX.2 / Qwen)","images/generations · JSON 複数画像（中継 / FLUX.2 / Qwen）","images/generations · JSON nhiều ảnh (trung chuyển / FLUX.2 / Qwen)","images/generations · JSON çoklu görsel (aktarıcılar / FLUX.2 / Qwen)"],
     "快捷预设": ["Quick presets","クイックプリセット","Cài đặt nhanh","Hızlı ön ayarlar"],
     "FLUX.2 中转": ["FLUX.2 Relay","FLUX.2 中継","FLUX.2 Trung chuyển","FLUX.2 Aktarıcı"],

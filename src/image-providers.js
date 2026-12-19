@@ -17,6 +17,10 @@ self.PoseWearImageProviders = (() => {
       name: '豆包 Seedream', base: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seedream-5-5-261028',
       models: ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628', 'doubao-seedream-5-0-flash-260915', 'doubao-seedream-4-5-251128', 'doubao-seedream-4-0-250828']
     },
+    imagineart: {
+      name: 'ImagineArt', base: 'https://api.imagine.art/v1', model: 'imagineart-2.0',
+      models: ['imagineart-2.0', 'imagineart-1.5-pro', 'imagineart-1.5', 'z-image-turbo']
+    },
     custom: {
       name: '自定义中转', base: '', model: 'gpt-image-1',
       models: ['gpt-image-2.5-sunburst', 'gemini-nano-banana-2.1', 'flux-2-pro', 'flux-2-max', 'qwen-image-2.1', 'qwen-image-edit', 'grok-imagine-image-2.0', 'doubao-seedream-5-5-261028', 'gpt-image-2', 'flux-kontext-pro']
@@ -32,7 +36,7 @@ self.PoseWearImageProviders = (() => {
     { id: 'localgw', label: '本机网关', base: 'http://127.0.0.1:8000/v1', proto: 'edits', model: 'gpt-image-1', proxy: false },
   ];
 
-  const officialHost = /^(api\.openai\.com|generativelanguage\.googleapis\.com|ark\.[a-z0-9-]+\.(volces|bytepluses)\.com)$/;
+  const officialHost = /^(api\.openai\.com|api\.imagine\.art|generativelanguage\.googleapis\.com|ark\.[a-z0-9-]+\.(volces|bytepluses)\.com)$/;
   const imageSizes = { '2:3': '1024x1536', '3:4': '1024x1536', '9:16': '1024x1536', '1:1': '1024x1024', '4:3': '1536x1024', '16:9': '1536x1024' };
   const seedreamSizes = { auto: '1728x2304', '2:3': '1664x2496', '3:4': '1728x2304', '9:16': '1440x2560', '1:1': '2048x2048', '4:3': '2304x1728', '16:9': '2560x1440' };
   const textOnlyWarning = '当前模型未接收参考图，本次仅按提示词生成。';
@@ -47,7 +51,7 @@ self.PoseWearImageProviders = (() => {
     const url = new URL((settings.base || providers[settings.prov].base).trim());
     const base = url.pathname.replace(/\/+$/, '');
     // Accept a pasted endpoint as well as a root or a versioned gateway prefix.
-    const prefix = base.replace(/\/(?:images\/(?:edits|generations)|chat\/completions|models(?:\/[^/]+:generateContent)?)$/, '');
+    const prefix = base.replace(/\/(?:images\/(?:edits|generations)|image\/generate|generations\/[^/]+\/status|chat\/completions|models(?:\/[^/]+:generateContent)?)$/, '');
     const versioned = prefix !== base || /\/v\d+(?:beta|alpha)?$/.test(prefix) || settings.prov === 'seedream';
     const version = settings.prov === 'gemini' ? '/v1beta' : '/v1';
     url.pathname = prefix + (versioned ? '' : version) + path;
@@ -317,6 +321,46 @@ self.PoseWearImageProviders = (() => {
     }
   }
 
+  // ImagineArt is async: submit, then poll /generations/{id}/status.
+  // Its text models take no reference images, and its edit models only
+  // accept public https image URLs, so local reference blobs cannot be
+  // sent. Generate from the prompt and say so, like the Seedream fallback.
+  async function pollImagineArt(job, id) {
+    if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) throw Error('无效的任务编号');
+    job.onTask?.(id);
+    for (;;) {
+      await waitForPoll(job.signal);
+      const reply = await request(job.settings, '/generations/' + id + '/status', { method: 'GET', signal: job.signal });
+      const data = await parseReply(reply, job);
+      const generation = data.data ?? data;
+      if (generation?.status === 'completed') return resultBlob(generation, job);
+      if (['submitted', 'pending', 'queued', 'processing', 'running'].includes(generation?.status)) continue;
+      const message = redact(generation?.error?.message || generation?.message || generation?.status || '未知任务状态', job.settings.key);
+      throw safetyError(message, generation?.error, id, job.settings.key) || Error(message);
+    }
+  }
+
+  async function generateImagineArt(job) {
+    const input = { prompt: job.prompt };
+    if (job.ratio !== 'auto') input.aspect_ratio = job.ratio;
+    const reply = await request(job.settings, '/image/generate', {
+      method: 'POST', signal: job.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: job.model, input })
+    });
+    const data = await parseReply(reply, job);
+    const generation = data.data ?? data;
+    const warn = job.images.length ? textOnlyWarning : '';
+    if (generation?.status === 'completed') return { blob: await resultBlob(generation, job), warn };
+    try {
+      return { blob: await pollImagineArt(job, String(generation?.id || '')), warn };
+    } catch (error) {
+      // Once the service has accepted a task, a failed status check must never trigger another POST.
+      if (generation?.id) error.submitted = true;
+      throw error;
+    }
+  }
+
   async function generateChat(job) {
     const content = [{ type: 'text', text: job.prompt }];
     for (const image of job.images) content.push({ type: 'image_url', image_url: { url: await dataURL(image) } });
@@ -392,12 +436,16 @@ self.PoseWearImageProviders = (() => {
 
   function execute(job) {
     // A restored task may only query the original provider, never submit another image.
-    if (job.resumeTaskId) return pollTask(job, job.resumeTaskId).then(blob => ({ blob }));
+    if (job.resumeTaskId) {
+      const poll = protocol(job.settings) === 'imagineart' ? pollImagineArt : pollTask;
+      return poll(job, job.resumeTaskId).then(blob => ({ blob }));
+    }
     switch (protocol(job.settings)) {
       case 'local': return generateLocal(job);
       case 'gemini': return generateGemini(job);
       case 'seedream': return generateSeedream(job);
       case 'xai': return generateXai(job);
+      case 'imagineart': return generateImagineArt(job);
       case 'chat': return generateChat(job);
       default: return generateOpenAI(job);
     }
