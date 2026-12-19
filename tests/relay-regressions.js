@@ -52,6 +52,10 @@ const { origin, serveSite } = require('./fixtures/site');
           const body = opts.body instanceof FormData ? Object.fromEntries(opts.body) : opts.body && JSON.parse(opts.body);
           calls.push({ url, target: h.get('x-target-url'), method: opts.method, auth: h.get('Authorization'), body });
           if (url.startsWith('https://cdn.relay.example/')) return new Response(image, { headers: { 'content-type': 'image/png' } });
+          if (mode === 'imagine') {
+            if (opts.method === 'POST') return Response.json({ data: { id: 'gen_1', status: 'queued' } }, { status: 202 });
+            return Response.json({ data: { id: 'gen_1', status: 'completed', images: [{ url: ref }] } });
+          }
           if (mode === 'chat') return Response.json({ choices: [{ message: { content: '![image](' + ref + ')' } }] });
           if (mode === 'gemini') return Response.json({ candidates: [{ content: { parts: [{ inlineData: { data: 'Zml4dHVyZQ==', mimeType: 'image/png' } }] } }] });
           if (mode === 'bytes') return new Response(image, { headers: { 'content-type': 'image/png' } });
@@ -70,7 +74,7 @@ const { origin, serveSite } = require('./fixtures/site');
             if (mode === 'cancel') queueMicrotask(() => controller.abort());
           }
         });
-        return { calls, task, content: await result.blob.text() };
+        return { calls, task, content: await result.blob.text(), warn: result.warn };
       } catch (error) {
         return { calls, task, error: api.nice(error) };
       } finally {
@@ -163,6 +167,16 @@ const { origin, serveSite } = require('./fixtures/site');
     assert.equal(await page.inputValue('#cfField'), 'image');
     assert.equal(await page.inputValue('#cfSizeMode'), 'pixels');
     assert.equal(await page.inputValue('#cfResponseFormat'), '');
+    const imagine = await run('imagine', { prov: 'imagineart', base: '', model: 'imagineart-2.0', proxy: false });
+    assert.equal(imagine.content, 'fixture');
+    assert.equal(imagine.task, 'gen_1');
+    assert.match(imagine.warn, /未接收参考图/);
+    assert.deepEqual(imagine.calls.map(c => [c.method, c.url]), [
+      ['POST', 'https://api.imagine.art/v1/image/generate'],
+      ['GET', 'https://api.imagine.art/v1/generations/gen_1/status']
+    ]);
+    assert.deepEqual(imagine.calls[0].body, { model: 'imagineart-2.0', input: { prompt: 'test', aspect_ratio: '2:3' } });
+    assert.ok(imagine.calls.every(c => c.auth === 'Bearer <redacted>'));
     console.log('PASS relay settings, task polling, abort, redaction, image download, JSON, binary and chat responses');
   } finally {
     await browser.close();
